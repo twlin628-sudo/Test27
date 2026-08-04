@@ -78,6 +78,64 @@
     line-height: 1.6;
     white-space: pre;
   }
+  #startTitle {
+    font-size: 22px;
+    font-weight: 600;
+    color: #1c1c1e;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    margin-bottom: 28px;
+  }
+  #startHint {
+    margin-top: 16px;
+    font-size: 13px;
+    color: #888;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #versionTag {
+    position: absolute;
+    bottom: 18px;
+    font-size: 12px;
+    color: #aaa;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #versionTagGame {
+    position: absolute;
+    bottom: 10px;
+    left: 12px;
+    font-size: 11px;
+    color: rgba(0,0,0,0.25);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    z-index: 50;
+  }
+  #winOverlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(255,255,255,0.96);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  #winTitle {
+    font-size: 26px;
+    font-weight: 600;
+    color: #1c1c1e;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    margin-bottom: 24px;
+  }
+  #restartBtn {
+    font-size: 18px;
+    padding: 16px 36px;
+    border-radius: 14px;
+    border: none;
+    background: #1c1c1e;
+    color: white;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #restartBtn:active {
+    opacity: 0.7;
+  }
 </style>
 </head>
 <body>
@@ -86,15 +144,25 @@
 
 <button id="debugToggle">⚙</button>
 <div id="debugPanel"></div>
+<div id="versionTagGame"></div>
 
 <div id="startOverlay">
+  <div id="startTitle">請將手機平放</div>
   <button id="startBtn">開始</button>
-  <div id="startHint">請將手機平放後點擊開始</div>
+  <div id="startHint">平放手機後點擊開始，感測器需要您的授權</div>
+  <div id="versionTag"></div>
+</div>
+
+<div id="winOverlay">
+  <div id="winTitle">🎉 通關！</div>
+  <button id="restartBtn">再玩一次</button>
 </div>
 
 <script>
 (function() {
   'use strict';
+
+  const VERSION = 'v1.2';
 
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
@@ -102,6 +170,11 @@
   const debugToggle = document.getElementById('debugToggle');
   const startOverlay = document.getElementById('startOverlay');
   const startBtn = document.getElementById('startBtn');
+  const winOverlay = document.getElementById('winOverlay');
+  const restartBtn = document.getElementById('restartBtn');
+
+  document.getElementById('versionTag').textContent = VERSION;
+  document.getElementById('versionTagGame').textContent = VERSION;
 
   let W = 0, H = 0, DPR = 1;
   function resize() {
@@ -158,6 +231,41 @@
     return Math.max(-TILT_CLAMP, Math.min(TILT_CLAMP, a));
   }
 
+  // ---- Hole ----
+  const hole = { x: 0, y: 0, r: 0 };
+  const HOLE_MARGIN = 60;       // 洞離邊界的最小距離
+  const HOLE_BALL_GAP = 4;      // 洞比球半徑多出的空間，讓洞剛好容納球
+
+  function generateHole() {
+    hole.r = ball.r + HOLE_BALL_GAP;
+    const margin = HOLE_MARGIN + hole.r;
+    let hx, hy;
+    let attempts = 0;
+    do {
+      hx = margin + Math.random() * (W - margin * 2);
+      hy = margin + Math.random() * (H - margin * 2);
+      attempts++;
+    } while (Math.hypot(hx - ball.x, hy - ball.y) < hole.r + ball.r + 80 && attempts < 30);
+    hole.x = hx;
+    hole.y = hy;
+  }
+
+  let gameWon = false;
+  const WIN_TOLERANCE = 0.55; // 球心與洞心距離小於此比例(相對於洞半徑)視為掉入
+
+  function checkWin() {
+    if (gameWon) return;
+    const d = Math.hypot(ball.x - hole.x, ball.y - hole.y);
+    if (d < hole.r * WIN_TOLERANCE) {
+      gameWon = true;
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.x = hole.x;
+      ball.y = hole.y;
+      winOverlay.style.display = 'flex';
+    }
+  }
+
   let lastT = null;
   function step(t) {
     if (lastT === null) lastT = t;
@@ -165,36 +273,40 @@
     lastT = t;
     if (dt > 0.05) dt = 0.05; // 避免背景切回來時 dt 爆炸
 
-    // 手機平放時: gamma 左右傾 -> x 方向加速度, beta 前後傾 -> y 方向加速度
-    const g = clampAngle(gamma) / TILT_CLAMP;   // -1 ~ 1
-    const b = clampAngle(beta) / TILT_CLAMP;    // -1 ~ 1
+    if (!gameWon) {
+      // 手機平放時: gamma 左右傾 -> x 方向加速度, beta 前後傾 -> y 方向加速度
+      const g = clampAngle(gamma) / TILT_CLAMP;   // -1 ~ 1
+      const b = clampAngle(beta) / TILT_CLAMP;    // -1 ~ 1
 
-    const ax = g * ACCEL_SCALE;
-    const ay = b * ACCEL_SCALE;
+      const ax = g * ACCEL_SCALE;
+      const ay = b * ACCEL_SCALE;
 
-    ball.vx += ax * dt;
-    ball.vy += ay * dt;
+      ball.vx += ax * dt;
+      ball.vy += ay * dt;
 
-    ball.vx *= Math.pow(FRICTION, dt * 60);
-    ball.vy *= Math.pow(FRICTION, dt * 60);
+      ball.vx *= Math.pow(FRICTION, dt * 60);
+      ball.vy *= Math.pow(FRICTION, dt * 60);
 
-    ball.x += ball.vx * dt;
-    ball.y += ball.vy * dt;
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
 
-    // 邊界碰撞 (像牆一樣擋住)
-    if (ball.x - ball.r < 0) {
-      ball.x = ball.r;
-      ball.vx = -ball.vx * RESTITUTION;
-    } else if (ball.x + ball.r > W) {
-      ball.x = W - ball.r;
-      ball.vx = -ball.vx * RESTITUTION;
-    }
-    if (ball.y - ball.r < 0) {
-      ball.y = ball.r;
-      ball.vy = -ball.vy * RESTITUTION;
-    } else if (ball.y + ball.r > H) {
-      ball.y = H - ball.r;
-      ball.vy = -ball.vy * RESTITUTION;
+      // 邊界碰撞 (像牆一樣擋住)
+      if (ball.x - ball.r < 0) {
+        ball.x = ball.r;
+        ball.vx = -ball.vx * RESTITUTION;
+      } else if (ball.x + ball.r > W) {
+        ball.x = W - ball.r;
+        ball.vx = -ball.vx * RESTITUTION;
+      }
+      if (ball.y - ball.r < 0) {
+        ball.y = ball.r;
+        ball.vy = -ball.vy * RESTITUTION;
+      } else if (ball.y + ball.r > H) {
+        ball.y = H - ball.r;
+        ball.vy = -ball.vy * RESTITUTION;
+      }
+
+      checkWin();
     }
 
     draw();
@@ -216,7 +328,29 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, W, H);
 
+    drawHole();
     drawBall();
+  }
+
+  function drawHole() {
+    const x = hole.x, y = hole.y, r = hole.r;
+
+    const grad = ctx.createRadialGradient(x, y, r * 0.1, x, y, r);
+    grad.addColorStop(0, '#000000');
+    grad.addColorStop(0.7, '#1a1a1a');
+    grad.addColorStop(1, '#3a3a3a');
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // 洞口邊緣淡淡一圈，增加深度感
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.stroke();
   }
 
   function drawBall() {
@@ -266,6 +400,8 @@
   async function startGame() {
     resize();
     resetBall();
+    generateHole();
+    gameWon = false;
 
     if (typeof DeviceOrientationEvent !== 'undefined' &&
         typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -283,11 +419,21 @@
 
     window.addEventListener('deviceorientation', handleOrientation);
     startOverlay.style.display = 'none';
+    winOverlay.style.display = 'none';
     lastT = null;
     requestAnimationFrame(step);
   }
 
+  function restartGame() {
+    resetBall();
+    generateHole();
+    gameWon = false;
+    winOverlay.style.display = 'none';
+    lastT = null;
+  }
+
   startBtn.addEventListener('click', startGame);
+  restartBtn.addEventListener('click', restartGame);
 
 })();
 </script>
