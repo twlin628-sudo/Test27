@@ -1,45 +1,295 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-TW">
 <head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Tilt Ball</title>
 <style>
-  body { font-family: -apple-system, sans-serif; text-align: center; padding: 40px 20px; }
-  button { font-size: 18px; padding: 14px 28px; border-radius: 12px; border: none; background: #007AFF; color: white; }
-  #display { font-size: 24px; margin-top: 30px; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #ffffff;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    background: #ffffff;
+  }
+  #startOverlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(255,255,255,0.96);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+  #startBtn {
+    font-size: 18px;
+    padding: 16px 36px;
+    border-radius: 14px;
+    border: none;
+    background: #1c1c1e;
+    color: white;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #startBtn:active {
+    opacity: 0.7;
+  }
+  #startHint {
+    margin-top: 16px;
+    font-size: 13px;
+    color: #888;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #debugToggle {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.06);
+    border: none;
+    z-index: 50;
+    font-size: 14px;
+    color: rgba(0,0,0,0.35);
+  }
+  #debugPanel {
+    position: absolute;
+    top: 50px;
+    right: 12px;
+    background: rgba(0,0,0,0.75);
+    color: #0f0;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    z-index: 50;
+    display: none;
+    line-height: 1.6;
+    white-space: pre;
+  }
 </style>
 </head>
 <body>
-  <button id="startBtn">開始讀取感測器</button>
-  <div id="display">尚未啟動</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<button id="debugToggle">⚙</button>
+<div id="debugPanel"></div>
+
+<div id="startOverlay">
+  <button id="startBtn">開始</button>
+  <div id="startHint">請將手機平放後點擊開始</div>
+</div>
 
 <script>
-document.getElementById('startBtn').addEventListener('click', async () => {
-  if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-    try {
-      const permission = await DeviceOrientationEvent.requestPermission();
-      if (permission === 'granted') {
-        window.addEventListener('deviceorientation', handleOrientation);
-        document.getElementById('display').innerText = '已啟動,請傾斜手機';
-      } else {
-        document.getElementById('display').innerText = '權限被拒絕';
-      }
-    } catch (e) {
-      document.getElementById('display').innerText = '錯誤: ' + e.message;
-    }
-  } else {
-    // 非 iOS 裝置,直接綁定
-    window.addEventListener('deviceorientation', handleOrientation);
+(function() {
+  'use strict';
+
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const debugPanel = document.getElementById('debugPanel');
+  const debugToggle = document.getElementById('debugToggle');
+  const startOverlay = document.getElementById('startOverlay');
+  const startBtn = document.getElementById('startBtn');
+
+  let W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = W * DPR;
+    canvas.height = H * DPR;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   }
-});
+  window.addEventListener('resize', resize);
+  resize();
 
-function handleOrientation(event) {
-  const beta = event.beta ? event.beta.toFixed(1) : '--';   // 前後傾斜
-  const gamma = event.gamma ? event.gamma.toFixed(1) : '--'; // 左右傾斜
-  const alpha = event.alpha ? event.alpha.toFixed(1) : '--'; // 羅盤方向
+  // ---- Debug toggle ----
+  let debugOn = false;
+  debugToggle.addEventListener('click', () => {
+    debugOn = !debugOn;
+    debugPanel.style.display = debugOn ? 'block' : 'none';
+  });
 
-  document.getElementById('display').innerHTML =
-    `前後(beta): ${beta}°<br>左右(gamma): ${gamma}°<br>方向(alpha): ${alpha}°`;
-}
+  // ---- Orientation state ----
+  let beta = 0;   // 前後傾斜 (-180~180)
+  let gamma = 0;  // 左右傾斜 (-90~90)
+  let alpha = 0;
+
+  function handleOrientation(event) {
+    if (event.beta !== null) beta = event.beta;
+    if (event.gamma !== null) gamma = event.gamma;
+    if (event.alpha !== null) alpha = event.alpha;
+  }
+
+  // ---- Ball physics ----
+  const ball = {
+    x: 0, y: 0,
+    vx: 0, vy: 0,
+    r: 18
+  };
+
+  const TILT_CLAMP = 35;      // 超過這個角度視為最大傾斜，避免翻轉時暴衝
+  const ACCEL_SCALE = 1400;   // 傾斜轉加速度的係數 (px/s^2 per unit sin)
+  const FRICTION = 0.995;     // 每 frame 摩擦力衰減
+  const RESTITUTION = 0.45;   // 撞牆反彈係數 (0=完全不彈, 1=完全彈回)
+
+  function resetBall() {
+    ball.x = W / 2;
+    ball.y = H / 2;
+    ball.vx = 0;
+    ball.vy = 0;
+  }
+
+  function clampAngle(a) {
+    return Math.max(-TILT_CLAMP, Math.min(TILT_CLAMP, a));
+  }
+
+  let lastT = null;
+  function step(t) {
+    if (lastT === null) lastT = t;
+    let dt = (t - lastT) / 1000;
+    lastT = t;
+    if (dt > 0.05) dt = 0.05; // 避免背景切回來時 dt 爆炸
+
+    // 手機平放時: gamma 左右傾 -> x 方向加速度, beta 前後傾 -> y 方向加速度
+    const g = clampAngle(gamma) / TILT_CLAMP;   // -1 ~ 1
+    const b = clampAngle(beta) / TILT_CLAMP;    // -1 ~ 1
+
+    const ax = g * ACCEL_SCALE;
+    const ay = b * ACCEL_SCALE;
+
+    ball.vx += ax * dt;
+    ball.vy += ay * dt;
+
+    ball.vx *= Math.pow(FRICTION, dt * 60);
+    ball.vy *= Math.pow(FRICTION, dt * 60);
+
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+
+    // 邊界碰撞 (像牆一樣擋住)
+    if (ball.x - ball.r < 0) {
+      ball.x = ball.r;
+      ball.vx = -ball.vx * RESTITUTION;
+    } else if (ball.x + ball.r > W) {
+      ball.x = W - ball.r;
+      ball.vx = -ball.vx * RESTITUTION;
+    }
+    if (ball.y - ball.r < 0) {
+      ball.y = ball.r;
+      ball.vy = -ball.vy * RESTITUTION;
+    } else if (ball.y + ball.r > H) {
+      ball.y = H - ball.r;
+      ball.vy = -ball.vy * RESTITUTION;
+    }
+
+    draw();
+
+    if (debugOn) {
+      debugPanel.textContent =
+        'alpha: ' + alpha.toFixed(1) + '\n' +
+        'beta:  ' + beta.toFixed(1) + '\n' +
+        'gamma: ' + gamma.toFixed(1) + '\n' +
+        'vx: ' + ball.vx.toFixed(0) + '\n' +
+        'vy: ' + ball.vy.toFixed(0);
+    }
+
+    requestAnimationFrame(step);
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    drawBall();
+  }
+
+  function drawBall() {
+    const x = ball.x, y = ball.y, r = ball.r;
+
+    // 陰影 (依速度大小微調透明度，讓球感覺貼著板子)
+    const speed = Math.min(1, Math.hypot(ball.vx, ball.vy) / 900);
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(x, y + r * 0.85, r * 0.9, r * 0.32, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0,0,0,' + (0.22 - speed * 0.08) + ')';
+    ctx.filter = 'blur(2px)';
+    ctx.fill();
+    ctx.restore();
+
+    // 鋼球本體 - 徑向漸層模擬金屬反光
+    const grad = ctx.createRadialGradient(
+      x - r * 0.35, y - r * 0.4, r * 0.1,
+      x, y, r * 1.1
+    );
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.25, '#dcdfe3');
+    grad.addColorStop(0.55, '#9aa0a8');
+    grad.addColorStop(0.8, '#5c6167');
+    grad.addColorStop(1, '#33363b');
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // 邊緣暗環，加強立體感
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.stroke();
+
+    // 小反光點
+    ctx.beginPath();
+    ctx.ellipse(x - r * 0.32, y - r * 0.38, r * 0.22, r * 0.14, -0.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fill();
+  }
+
+  // ---- Start flow ----
+  async function startGame() {
+    resize();
+    resetBall();
+
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        const permission = await DeviceOrientationEvent.requestPermission();
+        if (permission !== 'granted') {
+          document.getElementById('startHint').textContent = '權限被拒絕，請至設定重新允許';
+          return;
+        }
+      } catch (e) {
+        document.getElementById('startHint').textContent = '錯誤: ' + e.message;
+        return;
+      }
+    }
+
+    window.addEventListener('deviceorientation', handleOrientation);
+    startOverlay.style.display = 'none';
+    lastT = null;
+    requestAnimationFrame(step);
+  }
+
+  startBtn.addEventListener('click', startGame);
+
+})();
 </script>
 </body>
 </html>
