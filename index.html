@@ -11,7 +11,7 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #ffffff;
+    background: #0a0d14;
     touch-action: none;
     -webkit-user-select: none;
     user-select: none;
@@ -20,35 +20,56 @@
     display: block;
     width: 100vw;
     height: 100vh;
-    background: #ffffff;
+    background: #0a0d14;
   }
-  #startOverlay {
+  .overlay {
     position: absolute;
     top: 0; left: 0; right: 0; bottom: 0;
-    background: rgba(255,255,255,0.96);
-    display: flex;
+    background: rgba(10,13,20,0.94);
+    display: none;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     z-index: 100;
   }
-  #startBtn {
+  .overlay.show { display: flex; }
+  .overlayTitle {
+    font-size: 22px;
+    font-weight: 600;
+    color: #f2f2f2;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    margin-bottom: 28px;
+  }
+  .overlayBtn {
     font-size: 18px;
     padding: 16px 36px;
     border-radius: 14px;
     border: none;
-    background: #1c1c1e;
-    color: white;
+    background: #e6e8eb;
+    color: #111;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
-  #startBtn:active {
-    opacity: 0.7;
-  }
+  .overlayBtn:active { opacity: 0.7; }
   #startHint {
     margin-top: 16px;
     font-size: 13px;
     color: #888;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #versionTag {
+    margin-top: 40px;
+    font-size: 12px;
+    color: #666;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  #versionTagGame {
+    position: absolute;
+    bottom: 10px;
+    left: 12px;
+    font-size: 11px;
+    color: rgba(255,255,255,0.25);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    z-index: 50;
   }
   #debugToggle {
     position: absolute;
@@ -57,11 +78,11 @@
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    background: rgba(0,0,0,0.06);
+    background: rgba(255,255,255,0.08);
     border: none;
     z-index: 50;
     font-size: 14px;
-    color: rgba(0,0,0,0.35);
+    color: rgba(255,255,255,0.4);
   }
   #debugPanel {
     position: absolute;
@@ -78,64 +99,6 @@
     line-height: 1.6;
     white-space: pre;
   }
-  #startTitle {
-    font-size: 22px;
-    font-weight: 600;
-    color: #1c1c1e;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    margin-bottom: 28px;
-  }
-  #startHint {
-    margin-top: 16px;
-    font-size: 13px;
-    color: #888;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  }
-  #versionTag {
-    position: absolute;
-    bottom: 18px;
-    font-size: 12px;
-    color: #aaa;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  }
-  #versionTagGame {
-    position: absolute;
-    bottom: 10px;
-    left: 12px;
-    font-size: 11px;
-    color: rgba(0,0,0,0.25);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    z-index: 50;
-  }
-  #winOverlay {
-    position: absolute;
-    top: 0; left: 0; right: 0; bottom: 0;
-    background: rgba(255,255,255,0.96);
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    z-index: 100;
-  }
-  #winTitle {
-    font-size: 26px;
-    font-weight: 600;
-    color: #1c1c1e;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    margin-bottom: 24px;
-  }
-  #restartBtn {
-    font-size: 18px;
-    padding: 16px 36px;
-    border-radius: 14px;
-    border: none;
-    background: #1c1c1e;
-    color: white;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  }
-  #restartBtn:active {
-    opacity: 0.7;
-  }
 </style>
 </head>
 <body>
@@ -146,23 +109,28 @@
 <div id="debugPanel"></div>
 <div id="versionTagGame"></div>
 
-<div id="startOverlay">
-  <div id="startTitle">請將手機平放</div>
-  <button id="startBtn">開始</button>
+<div id="startOverlay" class="overlay show">
+  <div class="overlayTitle">請將手機平放</div>
+  <button id="startBtn" class="overlayBtn">開始</button>
   <div id="startHint">平放手機後點擊開始，感測器需要您的授權</div>
   <div id="versionTag"></div>
 </div>
 
-<div id="winOverlay">
-  <div id="winTitle">🎉 通關！</div>
-  <button id="restartBtn">再玩一次</button>
+<div id="winOverlay" class="overlay">
+  <div class="overlayTitle">🎉 通關！</div>
+  <button id="nextBtn" class="overlayBtn">下一關</button>
+</div>
+
+<div id="failOverlay" class="overlay">
+  <div class="overlayTitle">掉下橋了</div>
+  <button id="retryBtn" class="overlayBtn">再試一次</button>
 </div>
 
 <script>
 (function() {
   'use strict';
 
-  const VERSION = 'v1.2';
+  const VERSION = 'v1.3';
 
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
@@ -171,7 +139,9 @@
   const startOverlay = document.getElementById('startOverlay');
   const startBtn = document.getElementById('startBtn');
   const winOverlay = document.getElementById('winOverlay');
-  const restartBtn = document.getElementById('restartBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const failOverlay = document.getElementById('failOverlay');
+  const retryBtn = document.getElementById('retryBtn');
 
   document.getElementById('versionTag').textContent = VERSION;
   document.getElementById('versionTagGame').textContent = VERSION;
@@ -212,57 +182,115 @@
   const ball = {
     x: 0, y: 0,
     vx: 0, vy: 0,
-    r: 18
+    r: 10
   };
 
   const TILT_CLAMP = 35;      // 超過這個角度視為最大傾斜，避免翻轉時暴衝
   const ACCEL_SCALE = 1400;   // 傾斜轉加速度的係數 (px/s^2 per unit sin)
   const FRICTION = 0.995;     // 每 frame 摩擦力衰減
-  const RESTITUTION = 0.45;   // 撞牆反彈係數 (0=完全不彈, 1=完全彈回)
-
-  function resetBall() {
-    ball.x = W / 2;
-    ball.y = H / 2;
-    ball.vx = 0;
-    ball.vy = 0;
-  }
+  const RESTITUTION = 0.45;   // 撞畫面邊界反彈係數 (最後防線，理論上不太會用到)
 
   function clampAngle(a) {
     return Math.max(-TILT_CLAMP, Math.min(TILT_CLAMP, a));
   }
 
-  // ---- Hole ----
-  const hole = { x: 0, y: 0, r: 0 };
-  const HOLE_MARGIN = 60;       // 洞離邊界的最小距離
-  const HOLE_BALL_GAP = 4;      // 洞比球半徑多出的空間，讓洞剛好容納球
+  // ---- Bridge path generation ----
+  const BRIDGE_HALF_WIDTH = 15;          // 橋的半寬
+  const WALKABLE = BRIDGE_HALF_WIDTH - ball.r; // 球心可偏離中心線的容錯範圍 (5px)
+  const PLATFORM_R = BRIDGE_HALF_WIDTH * 1.8;   // 交界處/起訖點落腳平台半徑
+  const PLATFORM_WALKABLE = PLATFORM_R - ball.r;
+  const MAX_TURN = Math.PI / 3;          // 每段最大轉彎角度 (60度)
+  const SEG_LEN_MIN = 80, SEG_LEN_MAX = 150;
 
-  function generateHole() {
-    hole.r = ball.r + HOLE_BALL_GAP;
-    const margin = HOLE_MARGIN + hole.r;
-    let hx, hy;
-    let attempts = 0;
-    do {
-      hx = margin + Math.random() * (W - margin * 2);
-      hy = margin + Math.random() * (H - margin * 2);
-      attempts++;
-    } while (Math.hypot(hx - ball.x, hy - ball.y) < hole.r + ball.r + 80 && attempts < 30);
-    hole.x = hx;
-    hole.y = hy;
+  let path = [];   // 每段: {x1,y1,x2,y2}
+  let goal = { x: 0, y: 0 };
+
+  function generatePath() {
+    path = [];
+    const margin = PLATFORM_R + 14;
+    let x = margin + Math.random() * (W - margin * 2);
+    let y = margin + Math.random() * (H - margin * 2);
+    let dir = Math.random() * Math.PI * 2;
+
+    const cx = W / 2, cy = H / 2;
+    const numSegments = 5 + Math.floor(Math.random() * 4); // 5~8 段
+
+    for (let i = 0; i < numSegments; i++) {
+      const length = SEG_LEN_MIN + Math.random() * (SEG_LEN_MAX - SEG_LEN_MIN);
+      let nx, ny, newDir;
+      let tries = 0;
+      do {
+        const turn = (i === 0) ? 0 : (Math.random() * 2 - 1) * MAX_TURN;
+        newDir = dir + turn;
+        nx = x + Math.cos(newDir) * length;
+        ny = y + Math.sin(newDir) * length;
+        tries++;
+        if (tries > 25) {
+          // 多次都超出畫面，強制轉向畫面中心
+          newDir = Math.atan2(cy - y, cx - x) + (Math.random() * 0.6 - 0.3);
+          nx = x + Math.cos(newDir) * length;
+          ny = y + Math.sin(newDir) * length;
+          break;
+        }
+      } while (nx < margin || nx > W - margin || ny < margin || ny > H - margin);
+
+      path.push({ x1: x, y1: y, x2: nx, y2: ny });
+      x = nx; y = ny; dir = newDir;
+    }
+
+    goal.x = x;
+    goal.y = y;
+  }
+
+  function resetBallToStart() {
+    ball.x = path[0].x1;
+    ball.y = path[0].y1;
+    ball.vx = 0;
+    ball.vy = 0;
+  }
+
+  // 點到線段(含端點截止)的最短距離
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    let t = lenSq === 0 ? 0 : ((px - x1) * dx + (py - y1) * dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    const cx = x1 + t * dx, cy = y1 + t * dy;
+    return Math.hypot(px - cx, py - cy);
+  }
+
+  function isOnPath(px, py) {
+    for (const seg of path) {
+      if (distToSegment(px, py, seg.x1, seg.y1, seg.x2, seg.y2) <= WALKABLE) return true;
+    }
+    // 起點與每個橋段交界處的落腳平台
+    if (Math.hypot(px - path[0].x1, py - path[0].y1) <= PLATFORM_WALKABLE) return true;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (Math.hypot(px - path[i].x2, py - path[i].y2) <= PLATFORM_WALKABLE) return true;
+    }
+    if (Math.hypot(px - goal.x, py - goal.y) <= PLATFORM_WALKABLE) return true;
+    return false;
   }
 
   let gameWon = false;
-  const WIN_TOLERANCE = 0.55; // 球心與洞心距離小於此比例(相對於洞半徑)視為掉入
+  let gameFailed = false;
+  let fallProgress = 0; // 掉落動畫 0~1
 
-  function checkWin() {
-    if (gameWon) return;
-    const d = Math.hypot(ball.x - hole.x, ball.y - hole.y);
-    if (d < hole.r * WIN_TOLERANCE) {
+  function checkOutcome() {
+    if (gameWon || gameFailed) return;
+
+    const dGoal = Math.hypot(ball.x - goal.x, ball.y - goal.y);
+    if (dGoal <= PLATFORM_WALKABLE) {
       gameWon = true;
-      ball.vx = 0;
-      ball.vy = 0;
-      ball.x = hole.x;
-      ball.y = hole.y;
-      winOverlay.style.display = 'flex';
+      ball.vx = 0; ball.vy = 0;
+      ball.x = goal.x; ball.y = goal.y;
+      winOverlay.classList.add('show');
+      return;
+    }
+
+    if (!isOnPath(ball.x, ball.y)) {
+      gameFailed = true;
+      ball.vx = 0; ball.vy = 0;
     }
   }
 
@@ -271,18 +299,14 @@
     if (lastT === null) lastT = t;
     let dt = (t - lastT) / 1000;
     lastT = t;
-    if (dt > 0.05) dt = 0.05; // 避免背景切回來時 dt 爆炸
+    if (dt > 0.05) dt = 0.05;
 
-    if (!gameWon) {
-      // 手機平放時: gamma 左右傾 -> x 方向加速度, beta 前後傾 -> y 方向加速度
-      const g = clampAngle(gamma) / TILT_CLAMP;   // -1 ~ 1
-      const b = clampAngle(beta) / TILT_CLAMP;    // -1 ~ 1
+    if (!gameWon && !gameFailed) {
+      const g = clampAngle(gamma) / TILT_CLAMP;
+      const b = clampAngle(beta) / TILT_CLAMP;
 
-      const ax = g * ACCEL_SCALE;
-      const ay = b * ACCEL_SCALE;
-
-      ball.vx += ax * dt;
-      ball.vy += ay * dt;
+      ball.vx += g * ACCEL_SCALE * dt;
+      ball.vy += b * ACCEL_SCALE * dt;
 
       ball.vx *= Math.pow(FRICTION, dt * 60);
       ball.vy *= Math.pow(FRICTION, dt * 60);
@@ -290,23 +314,16 @@
       ball.x += ball.vx * dt;
       ball.y += ball.vy * dt;
 
-      // 邊界碰撞 (像牆一樣擋住)
-      if (ball.x - ball.r < 0) {
-        ball.x = ball.r;
-        ball.vx = -ball.vx * RESTITUTION;
-      } else if (ball.x + ball.r > W) {
-        ball.x = W - ball.r;
-        ball.vx = -ball.vx * RESTITUTION;
-      }
-      if (ball.y - ball.r < 0) {
-        ball.y = ball.r;
-        ball.vy = -ball.vy * RESTITUTION;
-      } else if (ball.y + ball.r > H) {
-        ball.y = H - ball.r;
-        ball.vy = -ball.vy * RESTITUTION;
-      }
+      // 畫面邊界最後防線
+      if (ball.x - ball.r < 0) { ball.x = ball.r; ball.vx = -ball.vx * RESTITUTION; }
+      else if (ball.x + ball.r > W) { ball.x = W - ball.r; ball.vx = -ball.vx * RESTITUTION; }
+      if (ball.y - ball.r < 0) { ball.y = ball.r; ball.vy = -ball.vy * RESTITUTION; }
+      else if (ball.y + ball.r > H) { ball.y = H - ball.r; ball.vy = -ball.vy * RESTITUTION; }
 
-      checkWin();
+      checkOutcome();
+    } else if (gameFailed && fallProgress < 1) {
+      fallProgress = Math.min(1, fallProgress + dt / 0.4);
+      if (fallProgress >= 1) failOverlay.classList.add('show');
     }
 
     draw();
@@ -317,7 +334,8 @@
         'beta:  ' + beta.toFixed(1) + '\n' +
         'gamma: ' + gamma.toFixed(1) + '\n' +
         'vx: ' + ball.vx.toFixed(0) + '\n' +
-        'vy: ' + ball.vy.toFixed(0);
+        'vy: ' + ball.vy.toFixed(0) + '\n' +
+        'onPath: ' + isOnPath(ball.x, ball.y);
     }
 
     requestAnimationFrame(step);
@@ -325,48 +343,94 @@
 
   function draw() {
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#ffffff';
+
+    // 深淵背景
+    const bg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.75);
+    bg.addColorStop(0, '#161b26');
+    bg.addColorStop(1, '#06070b');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    drawHole();
-    drawBall();
+    drawBridge();
+    if (fallProgress < 1) drawBall();
   }
 
-  function drawHole() {
-    const x = hole.x, y = hole.y, r = hole.r;
+  function drawBridge() {
+    // 橋段本體
+    ctx.lineCap = 'butt';
+    for (const seg of path) {
+      const grad = ctx.createLinearGradient(seg.x1, seg.y1, seg.x2, seg.y2);
+      grad.addColorStop(0, '#cfd6dd');
+      grad.addColorStop(1, '#b9c1c9');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = BRIDGE_HALF_WIDTH * 2;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
 
-    const grad = ctx.createRadialGradient(x, y, r * 0.1, x, y, r);
-    grad.addColorStop(0, '#000000');
-    grad.addColorStop(0.7, '#1a1a1a');
-    grad.addColorStop(1, '#3a3a3a');
+      // 邊緣線讓橋看起來有厚度
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
 
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
-    ctx.fill();
+    // 圓角補接處(讓橋段之間平滑)
+    for (let i = 0; i < path.length - 1; i++) {
+      const p = path[i];
+      ctx.beginPath();
+      ctx.arc(p.x2, p.y2, BRIDGE_HALF_WIDTH, 0, Math.PI * 2);
+      ctx.fillStyle = '#c2c9d1';
+      ctx.fill();
+    }
 
-    // 洞口邊緣淡淡一圈，增加深度感
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.lineWidth = 2;
+    // 落腳平台 (交界處，較大)
+    ctx.fillStyle = '#dfe4e9';
     ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < path.length - 1; i++) {
+      const p = path[i];
+      ctx.beginPath();
+      ctx.arc(p.x2, p.y2, PLATFORM_R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 起點平台
+    ctx.beginPath();
+    ctx.arc(path[0].x1, path[0].y1, PLATFORM_R, 0, Math.PI * 2);
+    ctx.fillStyle = '#dfe4e9';
+    ctx.fill();
+    ctx.stroke();
+
+    // 終點 (目標)
+    const g = ctx.createRadialGradient(goal.x, goal.y, 0, goal.x, goal.y, PLATFORM_R);
+    g.addColorStop(0, '#ffe89a');
+    g.addColorStop(0.6, '#f2c94c');
+    g.addColorStop(1, '#d9a62b');
+    ctx.beginPath();
+    ctx.arc(goal.x, goal.y, PLATFORM_R, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
     ctx.stroke();
   }
 
   function drawBall() {
-    const x = ball.x, y = ball.y, r = ball.r;
+    const scale = 1 - fallProgress;
+    const x = ball.x, y = ball.y, r = ball.r * scale;
+    if (r <= 0.3) return;
 
-    // 陰影 (依速度大小微調透明度，讓球感覺貼著板子)
     const speed = Math.min(1, Math.hypot(ball.vx, ball.vy) / 900);
     ctx.save();
+    ctx.globalAlpha = 1 - fallProgress * 0.6;
     ctx.beginPath();
     ctx.ellipse(x, y + r * 0.85, r * 0.9, r * 0.32, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,' + (0.22 - speed * 0.08) + ')';
-    ctx.filter = 'blur(2px)';
+    ctx.fillStyle = 'rgba(0,0,0,' + (0.25 - speed * 0.08) + ')';
+    ctx.filter = 'blur(1.5px)';
     ctx.fill();
     ctx.restore();
 
-    // 鋼球本體 - 徑向漸層模擬金屬反光
     const grad = ctx.createRadialGradient(
       x - r * 0.35, y - r * 0.4, r * 0.1,
       x, y, r * 1.1
@@ -377,31 +441,34 @@
     grad.addColorStop(0.8, '#5c6167');
     grad.addColorStop(1, '#33363b');
 
+    ctx.save();
+    ctx.globalAlpha = 1 - fallProgress * 0.6;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // 邊緣暗環，加強立體感
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.lineWidth = 1;
     ctx.strokeStyle = 'rgba(0,0,0,0.25)';
     ctx.stroke();
 
-    // 小反光點
     ctx.beginPath();
     ctx.ellipse(x - r * 0.32, y - r * 0.38, r * 0.22, r * 0.14, -0.5, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.fill();
+    ctx.restore();
   }
 
-  // ---- Start flow ----
+  // ---- Start / retry / next flow ----
   async function startGame() {
     resize();
-    resetBall();
-    generateHole();
+    generatePath();
+    resetBallToStart();
     gameWon = false;
+    gameFailed = false;
+    fallProgress = 0;
 
     if (typeof DeviceOrientationEvent !== 'undefined' &&
         typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -418,22 +485,33 @@
     }
 
     window.addEventListener('deviceorientation', handleOrientation);
-    startOverlay.style.display = 'none';
-    winOverlay.style.display = 'none';
+    startOverlay.classList.remove('show');
+    winOverlay.classList.remove('show');
+    failOverlay.classList.remove('show');
     lastT = null;
     requestAnimationFrame(step);
   }
 
-  function restartGame() {
-    resetBall();
-    generateHole();
+  function retrySamePath() {
+    resetBallToStart();
     gameWon = false;
-    winOverlay.style.display = 'none';
-    lastT = null;
+    gameFailed = false;
+    fallProgress = 0;
+    failOverlay.classList.remove('show');
+  }
+
+  function nextLevel() {
+    generatePath();
+    resetBallToStart();
+    gameWon = false;
+    gameFailed = false;
+    fallProgress = 0;
+    winOverlay.classList.remove('show');
   }
 
   startBtn.addEventListener('click', startGame);
-  restartBtn.addEventListener('click', restartGame);
+  retryBtn.addEventListener('click', retrySamePath);
+  nextBtn.addEventListener('click', nextLevel);
 
 })();
 </script>
