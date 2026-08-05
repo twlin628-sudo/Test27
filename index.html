@@ -130,7 +130,7 @@
 (function() {
   'use strict';
 
-  const VERSION = 'v1.3';
+  const VERSION = 'v1.5';
 
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
@@ -196,9 +196,9 @@
 
   // ---- Bridge path generation ----
   const BRIDGE_HALF_WIDTH = 15;          // 橋的半寬
-  const WALKABLE = BRIDGE_HALF_WIDTH - ball.r; // 球心可偏離中心線的容錯範圍 (5px)
+  const WALKABLE = BRIDGE_HALF_WIDTH;    // 球心只要還在半寬範圍內就算安全（球身可以懸出邊緣，因為判斷的是重心而非整顆球）
   const PLATFORM_R = BRIDGE_HALF_WIDTH * 1.8;   // 交界處/起訖點落腳平台半徑
-  const PLATFORM_WALKABLE = PLATFORM_R - ball.r;
+  const PLATFORM_WALKABLE = PLATFORM_R;  // 同上，以平台半徑為準
   const MAX_TURN = Math.PI / 3;          // 每段最大轉彎角度 (60度)
   const SEG_LEN_MIN = 80, SEG_LEN_MAX = 150;
 
@@ -275,6 +275,7 @@
   let gameWon = false;
   let gameFailed = false;
   let fallProgress = 0; // 掉落動畫 0~1
+  let physicsArmed = false; // 開始/重試後的緩衝期間內不套用物理，等手機真正放平
 
   function checkOutcome() {
     if (gameWon || gameFailed) return;
@@ -301,7 +302,13 @@
     lastT = t;
     if (dt > 0.05) dt = 0.05;
 
-    if (!gameWon && !gameFailed) {
+    if (!gameWon && !gameFailed && !physicsArmed) {
+      // 緩衝期間：球固定在起點，不套用任何傾斜輸入，避免手機還沒放平就暴衝
+      ball.x = path[0].x1;
+      ball.y = path[0].y1;
+      ball.vx = 0;
+      ball.vy = 0;
+    } else if (!gameWon && !gameFailed) {
       const g = clampAngle(gamma) / TILT_CLAMP;
       const b = clampAngle(beta) / TILT_CLAMP;
 
@@ -335,7 +342,8 @@
         'gamma: ' + gamma.toFixed(1) + '\n' +
         'vx: ' + ball.vx.toFixed(0) + '\n' +
         'vy: ' + ball.vy.toFixed(0) + '\n' +
-        'onPath: ' + isOnPath(ball.x, ball.y);
+        'onPath: ' + isOnPath(ball.x, ball.y) + '\n' +
+        'armed: ' + physicsArmed;
     }
 
     requestAnimationFrame(step);
@@ -489,7 +497,14 @@
     winOverlay.classList.remove('show');
     failOverlay.classList.remove('show');
     lastT = null;
+    armPhysicsAfterDelay();
     requestAnimationFrame(step);
+  }
+
+  const ARM_DELAY_MS = 800; // 讓玩家有時間把手機放平的緩衝時間
+  function armPhysicsAfterDelay() {
+    physicsArmed = false;
+    setTimeout(() => { physicsArmed = true; }, ARM_DELAY_MS);
   }
 
   function retrySamePath() {
@@ -498,6 +513,7 @@
     gameFailed = false;
     fallProgress = 0;
     failOverlay.classList.remove('show');
+    armPhysicsAfterDelay();
   }
 
   function nextLevel() {
@@ -507,6 +523,7 @@
     gameFailed = false;
     fallProgress = 0;
     winOverlay.classList.remove('show');
+    armPhysicsAfterDelay();
   }
 
   startBtn.addEventListener('click', startGame);
