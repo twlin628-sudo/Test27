@@ -130,7 +130,7 @@
 (function() {
   'use strict';
 
-  const VERSION = 'v1.6';
+  const VERSION = 'v1.7';
 
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
@@ -202,48 +202,119 @@
   const BOWL_STRENGTH = 480;             // 碗狀平台的回復力上限 (px/s^2)，越大碗越深、越難逃離
   const MAX_TURN = Math.PI / 3;          // 每段最大轉彎角度 (60度)
   const SEG_LEN_MIN = 80, SEG_LEN_MAX = 150;
+  const BRIDGE_MIN_SEP = BRIDGE_HALF_WIDTH * 2 + 10; // 不相連的橋段之間至少要留的間隙
+  const PLATFORM_MIN_SEP = PLATFORM_R + BRIDGE_HALF_WIDTH + 10; // 新橋段離「非直接相連」平台的最小距離
+  const MAX_PLACEMENT_ATTEMPTS = 60;
+  const MIN_SEGMENTS = 4;              // 路徑至少要有幾段才算合格，太短就整條重生
+  const MAX_GENERATION_RETRIES = 15;
 
   let path = [];   // 每段: {x1,y1,x2,y2}
   let goal = { x: 0, y: 0 };
   let platformCenters = []; // 所有碗狀平台中心（起點、交界處、終點）
 
-  function generatePath() {
-    path = [];
+  // 兩線段是否相交
+  function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    function ccw(px1, py1, px2, py2, px3, py3) {
+      return (py3 - py1) * (px2 - px1) > (py2 - py1) * (px3 - px1);
+    }
+    return (ccw(ax, ay, cx, cy, dx, dy) !== ccw(bx, by, cx, cy, dx, dy)) &&
+           (ccw(ax, ay, bx, by, cx, cy) !== ccw(ax, ay, bx, by, dx, dy));
+  }
+
+  // 兩線段之間的最短距離（相交時為 0）
+  function segSegDist(ax, ay, bx, by, cx, cy, dx, dy) {
+    if (segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy)) return 0;
+    return Math.min(
+      distToSegment(ax, ay, cx, cy, dx, dy),
+      distToSegment(bx, by, cx, cy, dx, dy),
+      distToSegment(cx, cy, ax, ay, bx, by),
+      distToSegment(dx, dy, ax, ay, bx, by)
+    );
+  }
+
+  // 嘗試生成一條路徑；真的放不下時會提早結束（不會硬塞重疊的橋段）
+  function tryGeneratePath() {
+    const localPath = [];
+    const localPlatforms = [];
     const margin = PLATFORM_R + 14;
     let x = margin + Math.random() * (W - margin * 2);
     let y = margin + Math.random() * (H - margin * 2);
     let dir = Math.random() * Math.PI * 2;
+    localPlatforms.push({ x, y });
+
+    function segmentIsClear(x1, y1, x2, y2, skipSegIndex) {
+      for (let j = 0; j < localPath.length; j++) {
+        if (j === skipSegIndex) continue; // 跳過直接相連的前一段（本來就共用端點）
+        const s = localPath[j];
+        if (segSegDist(x1, y1, x2, y2, s.x1, s.y1, s.x2, s.y2) < BRIDGE_MIN_SEP) return false;
+      }
+      for (let k = 0; k < localPlatforms.length; k++) {
+        const c = localPlatforms[k];
+        if (Math.hypot(c.x - x1, c.y - y1) < 1) continue; // 跳過這段橋自己出發的平台
+        if (distToSegment(c.x, c.y, x1, y1, x2, y2) < PLATFORM_MIN_SEP) return false;
+      }
+      return true;
+    }
 
     const cx = W / 2, cy = H / 2;
-    const numSegments = 5 + Math.floor(Math.random() * 4); // 5~8 段
+    const targetSegments = 5 + Math.floor(Math.random() * 4); // 5~8 段
 
-    for (let i = 0; i < numSegments; i++) {
+    for (let i = 0; i < targetSegments; i++) {
       const length = SEG_LEN_MIN + Math.random() * (SEG_LEN_MAX - SEG_LEN_MIN);
-      let nx, ny, newDir;
-      let tries = 0;
-      do {
+      let nx = x, ny = y, newDir = dir;
+      let found = false;
+
+      for (let attempt = 0; attempt < MAX_PLACEMENT_ATTEMPTS; attempt++) {
         const turn = (i === 0) ? 0 : (Math.random() * 2 - 1) * MAX_TURN;
         newDir = dir + turn;
         nx = x + Math.cos(newDir) * length;
         ny = y + Math.sin(newDir) * length;
-        tries++;
-        if (tries > 25) {
-          // 多次都超出畫面，強制轉向畫面中心
-          newDir = Math.atan2(cy - y, cx - x) + (Math.random() * 0.6 - 0.3);
-          nx = x + Math.cos(newDir) * length;
-          ny = y + Math.sin(newDir) * length;
-          break;
-        }
-      } while (nx < margin || nx > W - margin || ny < margin || ny > H - margin);
+        if (nx < margin || nx > W - margin || ny < margin || ny > H - margin) continue;
+        if (!segmentIsClear(x, y, nx, ny, i - 1)) continue;
+        found = true;
+        break;
+      }
 
-      path.push({ x1: x, y1: y, x2: nx, y2: ny });
+      if (!found) {
+        // 正常角度放不下：改成朝畫面中心方向、逐漸縮短長度再試
+        for (let attempt = 0; attempt < 20 && !found; attempt++) {
+          const shrink = length * (1 - attempt * 0.03);
+          const candDir = Math.atan2(cy - y, cx - x) + (Math.random() * 0.6 - 0.3);
+          const cnx = x + Math.cos(candDir) * shrink;
+          const cny = y + Math.sin(candDir) * shrink;
+          if (cnx < margin || cnx > W - margin || cny < margin || cny > H - margin) continue;
+          if (segmentIsClear(x, y, cnx, cny, i - 1)) {
+            nx = cnx; ny = cny; newDir = candDir; found = true;
+          }
+        }
+      }
+
+      if (!found) break; // 真的放不下：路徑就在這裡結束，不硬塞會重疊的橋段
+
+      localPath.push({ x1: x, y1: y, x2: nx, y2: ny });
+      localPlatforms.push({ x: nx, y: ny });
       x = nx; y = ny; dir = newDir;
     }
 
-    goal.x = x;
-    goal.y = y;
+    return { path: localPath, platforms: localPlatforms };
+  }
 
-    platformCenters = getPlatformCenters();
+  function generatePath() {
+    let result = null;
+    for (let r = 0; r < MAX_GENERATION_RETRIES; r++) {
+      const attemptResult = tryGeneratePath();
+      if (attemptResult.path.length >= MIN_SEGMENTS) {
+        result = attemptResult;
+        break;
+      }
+    }
+    if (!result) result = tryGeneratePath(); // 保底：真的一直失敗就用最後一次結果
+
+    path = result.path;
+    platformCenters = result.platforms;
+    const last = path[path.length - 1];
+    goal.x = last.x2;
+    goal.y = last.y2;
   }
 
   function resetBallToStart() {
@@ -274,16 +345,6 @@
     }
     if (Math.hypot(px - goal.x, py - goal.y) <= PLATFORM_WALKABLE) return true;
     return false;
-  }
-
-  function getPlatformCenters() {
-    // 所有碗狀平台的中心點：起點、每個交界處、終點
-    const centers = [{ x: path[0].x1, y: path[0].y1 }];
-    for (let i = 0; i < path.length - 1; i++) {
-      centers.push({ x: path[i].x2, y: path[i].y2 });
-    }
-    centers.push({ x: goal.x, y: goal.y });
-    return centers;
   }
 
   // 碗狀平台的回復力：離中心越遠、回拉力越強（線性），模擬淺碗的坡度
