@@ -130,7 +130,7 @@
 (function() {
   'use strict';
 
-  const VERSION = 'v1.5';
+  const VERSION = 'v1.6';
 
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
@@ -199,11 +199,13 @@
   const WALKABLE = BRIDGE_HALF_WIDTH;    // 球心只要還在半寬範圍內就算安全（球身可以懸出邊緣，因為判斷的是重心而非整顆球）
   const PLATFORM_R = BRIDGE_HALF_WIDTH * 1.8;   // 交界處/起訖點落腳平台半徑
   const PLATFORM_WALKABLE = PLATFORM_R;  // 同上，以平台半徑為準
+  const BOWL_STRENGTH = 480;             // 碗狀平台的回復力上限 (px/s^2)，越大碗越深、越難逃離
   const MAX_TURN = Math.PI / 3;          // 每段最大轉彎角度 (60度)
   const SEG_LEN_MIN = 80, SEG_LEN_MAX = 150;
 
   let path = [];   // 每段: {x1,y1,x2,y2}
   let goal = { x: 0, y: 0 };
+  let platformCenters = []; // 所有碗狀平台中心（起點、交界處、終點）
 
   function generatePath() {
     path = [];
@@ -240,6 +242,8 @@
 
     goal.x = x;
     goal.y = y;
+
+    platformCenters = getPlatformCenters();
   }
 
   function resetBallToStart() {
@@ -270,6 +274,32 @@
     }
     if (Math.hypot(px - goal.x, py - goal.y) <= PLATFORM_WALKABLE) return true;
     return false;
+  }
+
+  function getPlatformCenters() {
+    // 所有碗狀平台的中心點：起點、每個交界處、終點
+    const centers = [{ x: path[0].x1, y: path[0].y1 }];
+    for (let i = 0; i < path.length - 1; i++) {
+      centers.push({ x: path[i].x2, y: path[i].y2 });
+    }
+    centers.push({ x: goal.x, y: goal.y });
+    return centers;
+  }
+
+  // 碗狀平台的回復力：離中心越遠、回拉力越強（線性），模擬淺碗的坡度
+  // 深度由 BOWL_STRENGTH 控制，數值不要太大，才能靠持續傾斜爬出碗緣
+  function computeBowlAccel(px, py) {
+    for (const c of platformCenters) {
+      const dx = px - c.x, dy = py - c.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 0.5) continue; // 幾乎在正中心，不需要施力
+      if (dist <= PLATFORM_R) {
+        const rNorm = Math.min(1, dist / PLATFORM_R);
+        const strength = BOWL_STRENGTH * rNorm;
+        return { ax: -(dx / dist) * strength, ay: -(dy / dist) * strength };
+      }
+    }
+    return null;
   }
 
   let gameWon = false;
@@ -314,6 +344,14 @@
 
       ball.vx += g * ACCEL_SCALE * dt;
       ball.vy += b * ACCEL_SCALE * dt;
+
+      // 碗狀平台的回復力：球在起點/交界/終點的碗裡時，會被輕輕拉往中心休息
+      // 力道遠小於全力傾斜的加速度，所以持續傾斜就能爬出碗緣，滾向下一段橋
+      const bowl = computeBowlAccel(ball.x, ball.y);
+      if (bowl) {
+        ball.vx += bowl.ax * dt;
+        ball.vy += bowl.ay * dt;
+      }
 
       ball.vx *= Math.pow(FRICTION, dt * 60);
       ball.vy *= Math.pow(FRICTION, dt * 60);
@@ -392,35 +430,39 @@
       ctx.fill();
     }
 
-    // 落腳平台 (交界處，較大)
-    ctx.fillStyle = '#dfe4e9';
+    // 落腳平台 (交界處，碗狀，較大)
     ctx.strokeStyle = 'rgba(0,0,0,0.15)';
     ctx.lineWidth = 2;
     for (let i = 0; i < path.length - 1; i++) {
       const p = path[i];
-      ctx.beginPath();
-      ctx.arc(p.x2, p.y2, PLATFORM_R, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      drawBowl(p.x2, p.y2, PLATFORM_R);
     }
 
-    // 起點平台
-    ctx.beginPath();
-    ctx.arc(path[0].x1, path[0].y1, PLATFORM_R, 0, Math.PI * 2);
-    ctx.fillStyle = '#dfe4e9';
-    ctx.fill();
-    ctx.stroke();
+    // 起點平台 (碗狀)
+    drawBowl(path[0].x1, path[0].y1, PLATFORM_R);
 
-    // 終點 (目標)
-    const g = ctx.createRadialGradient(goal.x, goal.y, 0, goal.x, goal.y, PLATFORM_R);
-    g.addColorStop(0, '#ffe89a');
-    g.addColorStop(0.6, '#f2c94c');
-    g.addColorStop(1, '#d9a62b');
+    // 終點 (目標，也是碗狀，用金色區分)
+    drawBowl(goal.x, goal.y, PLATFORM_R, true);
+  }
+
+  // 淺碗視覺：中心較暗(凹陷處在陰影中)，往邊緣漸亮(碗緣受光)，模擬淺凹陷
+  function drawBowl(x, y, r, isGoal) {
+    const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+    if (isGoal) {
+      grad.addColorStop(0, '#c99a2e');
+      grad.addColorStop(0.55, '#f2c94c');
+      grad.addColorStop(1, '#ffe89a');
+    } else {
+      grad.addColorStop(0, '#a9b0b8');
+      grad.addColorStop(0.55, '#c8cfd6');
+      grad.addColorStop(1, '#eef1f4');
+    }
     ctx.beginPath();
-    ctx.arc(goal.x, goal.y, PLATFORM_R, 0, Math.PI * 2);
-    ctx.fillStyle = g;
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
     ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+    ctx.lineWidth = 2;
     ctx.stroke();
   }
 
